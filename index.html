@@ -929,6 +929,50 @@
       text-align: center;
     }
 
+    /* Quick VLC / Time Bookmark Modal */
+    .time-modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .time-modal-backdrop.open { display: flex; }
+
+    .time-modal {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .time-modal-clock {
+      text-align: center;
+      background: #090b10;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .time-modal-clock .big-time {
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--gold);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.5px;
+    }
+
     /* Toast with Undo */
     #appToast {
       position: fixed;
@@ -1116,6 +1160,39 @@
   </section>
 
 </main>
+
+<!-- Quick VLC & Resume Time Modal (Works on PC + Phone, Zero Setup!) -->
+<div class="time-modal-backdrop" id="timeModalBackdrop">
+  <div class="time-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div>
+        <div style="font-size:0.7rem;text-transform:uppercase;color:var(--muted);font-weight:700;">🟠 VLC / External Player Tracker</div>
+        <div id="tmTitle" style="font-size:1.02rem;font-weight:800;margin-top:2px;">Movie Title</div>
+      </div>
+      <button class="btn btn-sm" id="tmCloseBtn">✕</button>
+    </div>
+
+    <div class="time-modal-clock">
+      <div style="font-size:0.72rem;color:var(--muted);margin-bottom:4px;">Saved Resume Point</div>
+      <div class="big-time" id="tmClock">0:00</div>
+      <div style="margin-top:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-primary" id="tmTimerBtn">⏱ Start Live Timer</button>
+        <button class="btn btn-sm" id="tmResetTimeBtn">↺ 0:00</button>
+      </div>
+    </div>
+
+    <form id="tmSaveForm" style="display:flex;gap:8px;" autocomplete="off">
+      <input type="text" id="tmTimeInput" class="input" placeholder="e.g. 42:15 or 1:15:30" style="text-align:center;font-weight:700;" />
+      <button type="submit" class="btn btn-emerald" style="white-space:nowrap;">✓ Save Time</button>
+    </form>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-sm" id="tmOpenVlcBtn" style="flex:1;">🟠 Open in VLC</button>
+      <button class="btn btn-sm" id="tmCopyBtn" style="flex:1;">📋 Copy Link</button>
+    </div>
+    <button class="btn btn-sm" id="tmDoneBtn" style="width:100%;border-color:rgba(16,185,129,0.45);color:#6ee7b7;">✓ Finished Watching</button>
+  </div>
+</div>
 
 <!-- ==================== YOUTUBE-STYLE MODERN CINEMA PLAYER ==================== -->
 <div class="player-overlay" id="playerOverlay">
@@ -1507,6 +1584,7 @@
             <button class="btn btn-primary play-btn" onclick="openMoviePlayer('${m.id}')">
               ${hasResume ? `▶ Resume ${formatTime(prog)}` : "▶ Play Movie"}
             </button>
+            <button class="btn icon-btn" onclick="openTimeTracker({kind:'movie',movieId:'${m.id}'})" title="VLC / Save Resume Time">⏱</button>
             <button class="btn icon-btn done-btn" onclick="finishAndDeleteMovie('${m.id}')" title="Watched (Delete from list)">✓</button>
             <button class="btn icon-btn" onclick="editMovie('${m.id}')" title="Edit">✎</button>
             <button class="btn icon-btn danger" onclick="deleteMovie('${m.id}')" title="Delete">✕</button>
@@ -1749,6 +1827,7 @@
             <button class="btn btn-primary btn-sm" onclick="openEpisodePlayer('${s.id}','${ep.id}')">
               ${hasResume ? `▶ Resume ${formatTime(prog)}` : (ep.watched ? "▶ Replay" : "▶ Play")}
             </button>
+            <button class="btn icon-btn" onclick="openTimeTracker({kind:'episode',seriesId:'${s.id}',episodeId:'${ep.id}'})" title="VLC / Save Resume Time">⏱</button>
             <button class="btn icon-btn done-btn" onclick="toggleEpisodeWatched('${s.id}','${ep.id}')" title="${ep.watched ? 'Mark unwatched' : 'Mark episode watched'}">
               ${ep.watched ? "↺" : "✓"}
             </button>
@@ -2019,21 +2098,168 @@
     }
   });
 
-  $("openVlcBtn").addEventListener("click", () => {
-    const item = getActiveMediaItem();
-    if (!item) return;
-    const url = item.url;
+  function launchExternalVlc(url) {
     const isAndroid = /Android/i.test(navigator.userAgent);
     if (isAndroid) {
       const noScheme = url.replace(/^https?:\/\//i, "");
       const scheme = /^https:/i.test(url) ? "https" : "http";
       window.location.href = `intent://${noScheme}#Intent;scheme=${scheme};type=video/*;package=org.videolan.vlc;end`;
     } else {
-      // Desktop: copy link + attempt vlc:// protocol
       navigator.clipboard?.writeText(url).catch(() => {});
       window.location.href = `vlc://${url}`;
-      showResumeToast("🟠 Opening VLC... (Link also copied — press Ctrl+N in VLC)");
+      showToast("🟠 Opening VLC (Link copied — Ctrl+N in VLC)");
     }
+  }
+
+  // Quick VLC / Resume Time Tracker Modal Logic
+  let tmCtx = null;
+  let tmTimer = null;
+  let tmRunning = false;
+
+  function getTmItem() {
+    if (!tmCtx) return null;
+    if (tmCtx.kind === "movie") return movies.find((m) => m.id === tmCtx.movieId) || null;
+    if (tmCtx.kind === "episode") {
+      const s = series.find((x) => x.id === tmCtx.seriesId);
+      return s?.episodes.find((e) => e.id === tmCtx.episodeId) || null;
+    }
+    return null;
+  }
+
+  function stopTmTimer() {
+    clearInterval(tmTimer);
+    tmTimer = null;
+    tmRunning = false;
+    $("tmTimerBtn").textContent = "⏱ Start Live Timer";
+  }
+
+  window.openTimeTracker = function(ctx) {
+    stopTmTimer();
+    tmCtx = ctx;
+    const item = getTmItem();
+    if (!item) return;
+
+    let title = item.name || item.title;
+    if (ctx.kind === "episode") {
+      const s = series.find((x) => x.id === ctx.seriesId);
+      if (s) title = `${s.name} — ${item.title}`;
+    }
+    const sec = Math.floor(item.progress || 0);
+    $("tmTitle").textContent = title;
+    $("tmClock").textContent = formatTime(sec);
+    $("tmTimeInput").value = sec > 0 ? formatTime(sec) : "";
+    $("tmDoneBtn").textContent = ctx.kind === "movie" ? "✓ Finished Movie (Delete)" : "✓ Mark Episode Watched";
+    $("timeModalBackdrop").classList.add("open");
+  };
+
+  function closeTimeTracker() {
+    if (tmRunning) {
+      stopTmTimer();
+      scheduleCloudSync(true);
+    }
+    $("timeModalBackdrop").classList.remove("open");
+    tmCtx = null;
+    renderAll();
+  }
+
+  $("tmCloseBtn").addEventListener("click", closeTimeTracker);
+  $("timeModalBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("timeModalBackdrop")) closeTimeTracker();
+  });
+
+  $("tmTimerBtn").addEventListener("click", () => {
+    const item = getTmItem();
+    if (!item) return;
+    if (tmRunning) {
+      stopTmTimer();
+      scheduleCloudSync(true);
+      showToast(`⏸ Saved at ${formatTime(item.progress || 0)}`);
+    } else {
+      tmRunning = true;
+      $("tmTimerBtn").textContent = "⏸ Pause Timer";
+      tmTimer = setInterval(() => {
+        item.progress = Math.floor(item.progress || 0) + 1;
+        if (tmCtx.kind === "movie") item.lastPlayedAt = Date.now();
+        else {
+          const s = series.find((x) => x.id === tmCtx.seriesId);
+          if (s) s.lastPlayedAt = Date.now();
+        }
+        $("tmClock").textContent = formatTime(item.progress);
+        $("tmTimeInput").value = formatTime(item.progress);
+        if (item.progress % 5 === 0) scheduleCloudSync(false);
+      }, 1000);
+    }
+  });
+
+  $("tmResetTimeBtn").addEventListener("click", () => {
+    const item = getTmItem();
+    if (!item) return;
+    stopTmTimer();
+    item.progress = 0;
+    $("tmClock").textContent = "0:00";
+    $("tmTimeInput").value = "";
+    scheduleCloudSync(true);
+    renderAll();
+  });
+
+  $("tmSaveForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const item = getTmItem();
+    if (!item) return;
+    const parsed = parseTimeStr($("tmTimeInput").value);
+    if (parsed === null) {
+      showToast("Format: MM:SS বা H:MM:SS (যেমন: 42:15)");
+      return;
+    }
+    stopTmTimer();
+    item.progress = parsed;
+    if (tmCtx.kind === "movie") item.lastPlayedAt = Date.now();
+    else {
+      const s = series.find((x) => x.id === tmCtx.seriesId);
+      if (s) s.lastPlayedAt = Date.now();
+    }
+    $("tmClock").textContent = formatTime(parsed);
+    scheduleCloudSync(true);
+    renderAll();
+    showToast(`✓ Saved resume point: ${formatTime(parsed)}`);
+  });
+
+  $("tmOpenVlcBtn").addEventListener("click", () => {
+    const item = getTmItem();
+    if (!item) return;
+    launchExternalVlc(item.url);
+    if (!tmRunning) $("tmTimerBtn").click();
+  });
+
+  $("tmCopyBtn").addEventListener("click", async () => {
+    const item = getTmItem();
+    if (!item) return;
+    try {
+      await navigator.clipboard.writeText(item.url);
+      showToast("📋 Link copied! Paste in VLC (Ctrl+N)");
+    } catch {
+      prompt("Copy link:", item.url);
+    }
+  });
+
+  $("tmDoneBtn").addEventListener("click", () => {
+    if (!tmCtx) return;
+    const ctx = { ...tmCtx };
+    closeTimeTracker();
+    if (ctx.kind === "movie") finishAndDeleteMovie(ctx.movieId);
+    else toggleEpisodeWatched(ctx.seriesId, ctx.episodeId);
+  });
+
+  $("openVlcBtn").addEventListener("click", () => {
+    const item = getActiveMediaItem();
+    if (!item || !playCtx) return;
+    const ctxCopy = { ...playCtx };
+    if (activePlayerType === "video" || activePlayerType === "hls") {
+      $("html5Video").pause();
+    }
+    launchExternalVlc(item.url);
+    closePlayer(true);
+    openTimeTracker(ctxCopy);
   });
 
   $("audioTrackSelect").addEventListener("change", (e) => {
