@@ -159,6 +159,28 @@
       font-weight: 800;
     }
 
+    .btn-link-add {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.22), rgba(139, 92, 246, 0.26));
+      border: 1px dashed rgba(165, 180, 252, 0.55);
+      color: #c7d2fe;
+    }
+
+    .btn-link-add:hover {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.36), rgba(139, 92, 246, 0.4));
+      border-color: #a5b4fc;
+      color: #ffffff;
+    }
+
+    .badge.nolink {
+      background: rgba(99, 102, 241, 0.14);
+      color: #a5b4fc;
+      border-color: rgba(99, 102, 241, 0.35);
+    }
+
+    .card-tools-row.compact {
+      grid-template-columns: 1fr auto auto;
+    }
+
     .btn-sm { padding: 6px 10px; font-size: 0.76rem; border-radius: 7px; }
 
     .container {
@@ -1081,8 +1103,8 @@
       <div class="add-card-title">➕ Add Movie to Watchlist (Watched = Auto-Removed)</div>
       <form id="addMovieForm" class="add-grid" autocomplete="off">
         <input type="text" id="movieName" class="input" placeholder="Movie name (e.g. Le Trou 1960)" required />
-        <input type="url" id="movieUrl" class="input" placeholder="Movie link (.mp4, .mkv, .m3u8, YouTube, Drive, Embed)" required />
-        <input type="text" id="movieTag" class="input" placeholder="Tag / Audio note (optional)" />
+        <input type="url" id="movieUrl" class="input" placeholder="Movie link (optional — add later anytime)" />
+        <input type="text" id="movieTag" class="input" placeholder="Tag / Note (optional)" />
         <button type="submit" class="btn btn-primary">➕ Add Movie</button>
       </form>
     </div>
@@ -1164,7 +1186,7 @@
         <div class="add-card-title">➕ Add Episode to this Series</div>
         <form id="addEpisodeForm" class="add-grid" autocomplete="off">
           <input type="text" id="epTitle" class="input" placeholder="Episode title (e.g. S01E01)" required />
-          <input type="url" id="epUrl" class="input" placeholder="Episode video link (.mp4, .mkv, .m3u8, Drive, YouTube, Embed)" required />
+          <input type="url" id="epUrl" class="input" placeholder="Episode link (optional — add later anytime)" />
           <input type="text" id="epNote" class="input" placeholder="Audio / Note (optional)" />
           <button type="submit" class="btn btn-primary">➕ Add Episode</button>
         </form>
@@ -1175,6 +1197,26 @@
   </section>
 
 </main>
+
+<!-- Quick Add/Edit Link Modal (for linkless movies/episodes) -->
+<div class="time-modal-backdrop" id="linkModalBackdrop">
+  <div class="time-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div>
+        <div style="font-size:0.7rem;text-transform:uppercase;color:#a5b4fc;font-weight:700;">🔗 Add Video Link</div>
+        <div id="lmTitle" style="font-size:1.02rem;font-weight:800;margin-top:2px;">Movie Title</div>
+      </div>
+      <button class="btn btn-sm" id="lmCloseBtn">✕</button>
+    </div>
+    <form id="lmForm" style="display:flex;flex-direction:column;gap:10px;" autocomplete="off">
+      <input type="url" id="lmUrlInput" class="input" placeholder="Paste movie link (.mp4, .mkv, .m3u8, YouTube, Drive...)" required />
+      <div style="display:flex;gap:8px;">
+        <button type="submit" data-play="0" class="btn" style="flex:1;">✓ Save Link</button>
+        <button type="submit" data-play="1" class="btn btn-primary" style="flex:1;">▶ Save & Play</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <!-- Quick VLC & Resume Time Modal (Works on PC + Phone, Zero Setup!) -->
 <div class="time-modal-backdrop" id="timeModalBackdrop">
@@ -1567,45 +1609,65 @@
     }
 
     grid.innerHTML = list.map((m) => {
-      const src = detectSource(m.url, m.forcedMode);
+      const hasUrl = !!(m.url && m.url.trim());
+      const src = hasUrl ? detectSource(m.url, m.forcedMode) : { type: "none" };
       const prog = Math.floor(m.progress || 0);
       const dur = Math.floor(m.duration || 0);
       const pct = dur > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : (prog > 0 ? 35 : 0);
-      const hasResume = prog > 5;
-      const srcLabel = src.type === "youtube" ? "YouTube" : (src.type === "hls" ? "HLS" : (src.type === "video" ? "Direct Video" : (src.label || "Embed")));
+      const hasResume = hasUrl && prog > 5;
+      const srcLabel = !hasUrl ? "" : (src.type === "youtube" ? "YouTube" : (src.type === "hls" ? "HLS" : (src.type === "video" ? "Direct Video" : (src.label || "Embed"))));
 
       return `
         <article class="media-card ${hasResume ? "in-progress" : ""}">
           <div>
             <div class="media-title">${esc(m.name)}</div>
             <div class="media-badges">
-              <span class="badge">${srcLabel}</span>
+              ${hasUrl
+                ? `<span class="badge">${srcLabel}</span>`
+                : `<span class="badge nolink">📌 Saved • No Link Yet</span>`}
               ${m.tag ? `<span class="badge">${esc(m.tag)}</span>` : ""}
               ${hasResume ? `<span class="badge resume">⏸ Left at ${formatTime(prog)}</span>` : ""}
             </div>
           </div>
 
-          <div>
-            <div class="progress-meta">
-              <span>${prog > 0 ? "Watched: " + formatTime(prog) : "Not started"}</span>
-              <span>${dur > 0 ? `${pct}% • ${formatTime(dur)}` : ""}</span>
+          ${hasUrl ? `
+            <div>
+              <div class="progress-meta">
+                <span>${prog > 0 ? "Watched: " + formatTime(prog) : "Not started"}</span>
+                <span>${dur > 0 ? `${pct}% • ${formatTime(dur)}` : ""}</span>
+              </div>
+              <div class="progress-bar">
+                <div class="progress-fill" style="width:${pct}%;"></div>
+              </div>
             </div>
-            <div class="progress-bar">
-              <div class="progress-fill" style="width:${pct}%;"></div>
+          ` : `
+            <div style="font-size:0.78rem;color:var(--muted);padding:4px 0;">
+              লিংক পেলেই নিচে ক্লিক করে অ্যাড করে দেখতে পারবেন।
             </div>
-          </div>
+          `}
 
           <div class="card-actions-stack">
-            <button class="btn btn-primary play-btn" onclick="openMoviePlayer('${m.id}')">
-              ${hasResume ? `▶ Resume ${formatTime(prog)}` : "▶ Play Movie"}
-            </button>
-            <div class="card-tools-row">
-              <button class="btn tool-chip" onclick="copyMovieLink('${m.id}')" title="Copy movie link">📋 Copy</button>
-              <button class="btn tool-chip" onclick="openTimeTracker({kind:'movie',movieId:'${m.id}'})" title="VLC / Save Resume Time">⏱ Time</button>
-              <button class="btn tool-chip done-btn" onclick="finishAndDeleteMovie('${m.id}')" title="Watched (Delete from list)">✓ Done</button>
-              <button class="btn icon-btn" onclick="editMovie('${m.id}')" title="Edit">✎</button>
-              <button class="btn icon-btn danger" onclick="deleteMovie('${m.id}')" title="Delete">✕</button>
-            </div>
+            ${hasUrl ? `
+              <button class="btn btn-primary play-btn" onclick="openMoviePlayer('${m.id}')">
+                ${hasResume ? `▶ Resume ${formatTime(prog)}` : "▶ Play Movie"}
+              </button>
+              <div class="card-tools-row">
+                <button class="btn tool-chip" onclick="copyMovieLink('${m.id}')" title="Copy movie link">📋 Copy</button>
+                <button class="btn tool-chip" onclick="openTimeTracker({kind:'movie',movieId:'${m.id}'})" title="VLC / Save Resume Time">⏱ Time</button>
+                <button class="btn tool-chip done-btn" onclick="finishAndDeleteMovie('${m.id}')" title="Watched (Delete from list)">✓ Done</button>
+                <button class="btn icon-btn" onclick="editMovie('${m.id}')" title="Edit">✎</button>
+                <button class="btn icon-btn danger" onclick="deleteMovie('${m.id}')" title="Delete">✕</button>
+              </div>
+            ` : `
+              <button class="btn btn-link-add play-btn" onclick="openLinkModal({kind:'movie',movieId:'${m.id}'})">
+                🔗 Add Movie Link
+              </button>
+              <div class="card-tools-row compact">
+                <button class="btn tool-chip done-btn" onclick="finishAndDeleteMovie('${m.id}')" title="Watched (Delete from list)">✓ Already Watched</button>
+                <button class="btn icon-btn" onclick="editMovie('${m.id}')" title="Edit">✎</button>
+                <button class="btn icon-btn danger" onclick="deleteMovie('${m.id}')" title="Delete">✕</button>
+              </div>
+            `}
           </div>
         </article>
       `;
@@ -1617,7 +1679,7 @@
     const name = $("movieName").value.trim();
     const url = $("movieUrl").value.trim();
     const tag = $("movieTag").value.trim();
-    if (!name || !url) return;
+    if (!name) return;
 
     movies.unshift({
       id: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -1630,7 +1692,7 @@
     $("movieTag").value = "";
     scheduleCloudSync(true);
     renderMovies();
-    showToast(`✓ Added "${name}"`);
+    showToast(url ? `✓ Added "${name}"` : `📌 Saved "${name}" (link can be added later)`);
   });
 
   // Watched = Automatically Deleted (with 5.5s Undo safety net!)
@@ -1818,10 +1880,11 @@
     }
 
     listEl.innerHTML = (s.episodes || []).map((ep, idx) => {
+      const hasUrl = !!(ep.url && ep.url.trim());
       const prog = Math.floor(ep.progress || 0);
       const dur = Math.floor(ep.duration || 0);
       const pct = ep.watched ? 100 : (dur > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : (prog > 0 ? 35 : 0));
-      const hasResume = !ep.watched && prog > 5;
+      const hasResume = hasUrl && !ep.watched && prog > 5;
       const cls = ep.watched ? "ep-watched" : (hasResume ? "ep-active" : "");
 
       return `
@@ -1831,6 +1894,7 @@
             <div class="ep-info">
               <div class="ep-title">
                 ${esc(ep.title)}
+                ${!hasUrl ? `<span class="badge nolink" style="margin-left:6px;">No Link</span>` : ""}
                 ${ep.note ? `<span class="badge" style="margin-left:6px;">${esc(ep.note)}</span>` : ""}
                 ${hasResume ? `<span class="badge resume" style="margin-left:6px;">⏸ ${formatTime(prog)}</span>` : ""}
               </div>
@@ -1838,17 +1902,23 @@
                 <div class="progress-fill ${ep.watched ? "series-fill" : ""}" style="width:${pct}%;"></div>
               </div>
               <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">
-                ${ep.watched ? "Watched ✓" : (prog > 0 ? `Left at ${formatTime(prog)}${dur > 0 ? " / " + formatTime(dur) : ""}` : "Not started")}
+                ${ep.watched ? "Watched ✓" : (!hasUrl ? "Link not added yet" : (prog > 0 ? `Left at ${formatTime(prog)}${dur > 0 ? " / " + formatTime(dur) : ""}` : "Not started"))}
               </div>
             </div>
           </div>
 
           <div class="card-actions">
-            <button class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="openEpisodePlayer('${s.id}','${ep.id}')">
-              ${hasResume ? `▶ Resume ${formatTime(prog)}` : (ep.watched ? "▶ Replay" : "▶ Play")}
-            </button>
-            <button class="btn tool-chip" onclick="copyEpisodeLink('${s.id}','${ep.id}')" title="Copy episode link">📋 Copy</button>
-            <button class="btn tool-chip" onclick="openTimeTracker({kind:'episode',seriesId:'${s.id}',episodeId:'${ep.id}'})" title="VLC / Save Resume Time">⏱ Time</button>
+            ${hasUrl ? `
+              <button class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="openEpisodePlayer('${s.id}','${ep.id}')">
+                ${hasResume ? `▶ Resume ${formatTime(prog)}` : (ep.watched ? "▶ Replay" : "▶ Play")}
+              </button>
+              <button class="btn tool-chip" onclick="copyEpisodeLink('${s.id}','${ep.id}')" title="Copy episode link">📋 Copy</button>
+              <button class="btn tool-chip" onclick="openTimeTracker({kind:'episode',seriesId:'${s.id}',episodeId:'${ep.id}'})" title="VLC / Save Resume Time">⏱ Time</button>
+            ` : `
+              <button class="btn btn-link-add btn-sm" style="white-space:nowrap;" onclick="openLinkModal({kind:'episode',seriesId:'${s.id}',episodeId:'${ep.id}'})">
+                🔗 Add Link
+              </button>
+            `}
             <button class="btn icon-btn done-btn" onclick="toggleEpisodeWatched('${s.id}','${ep.id}')" title="${ep.watched ? 'Mark unwatched' : 'Mark episode watched'}">
               ${ep.watched ? "↺" : "✓"}
             </button>
@@ -1888,7 +1958,7 @@
     const title = $("epTitle").value.trim();
     const url = $("epUrl").value.trim();
     const note = $("epNote").value.trim();
-    if (!title || !url) return;
+    if (!title) return;
 
     s.episodes.push({
       id: "e_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -1900,7 +1970,7 @@
     $("epNote").value = "";
     scheduleCloudSync(true);
     renderSeries();
-    showToast(`✓ Added "${title}"`);
+    showToast(url ? `✓ Added "${title}"` : `📌 Saved "${title}" (link can be added later)`);
   });
 
   window.openSeriesDetail = function(sid) {
@@ -2707,12 +2777,80 @@
     }
   }
 
+  // Quick Add/Edit Link Modal Logic
+  let lmCtx = null;
+  function getLmItem() {
+    if (!lmCtx) return null;
+    if (lmCtx.kind === "movie") return movies.find((m) => m.id === lmCtx.movieId) || null;
+    if (lmCtx.kind === "episode") {
+      const s = series.find((x) => x.id === lmCtx.seriesId);
+      return s?.episodes.find((e) => e.id === lmCtx.episodeId) || null;
+    }
+    return null;
+  }
+
+  window.openLinkModal = function(ctx) {
+    lmCtx = ctx;
+    const item = getLmItem();
+    if (!item) return;
+    $("lmTitle").textContent = item.name || item.title;
+    $("lmUrlInput").value = item.url || "";
+    $("linkModalBackdrop").classList.add("open");
+    setTimeout(() => $("lmUrlInput").focus(), 60);
+  };
+
+  function closeLinkModal() {
+    $("linkModalBackdrop").classList.remove("open");
+    lmCtx = null;
+  }
+
+  $("lmCloseBtn").addEventListener("click", closeLinkModal);
+  $("linkModalBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("linkModalBackdrop")) closeLinkModal();
+  });
+
+  $("lmForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const item = getLmItem();
+    if (!item || !lmCtx) return;
+    const url = $("lmUrlInput").value.trim();
+    if (!url) return;
+    const shouldPlay = e.submitter && e.submitter.getAttribute("data-play") === "1";
+    const ctxCopy = { ...lmCtx };
+
+    item.url = url;
+    item.forcedMode = null;
+    scheduleCloudSync(true);
+    closeLinkModal();
+    renderAll();
+
+    if (shouldPlay) {
+      if (ctxCopy.kind === "movie") openMoviePlayer(ctxCopy.movieId);
+      else openEpisodePlayer(ctxCopy.seriesId, ctxCopy.episodeId);
+    } else {
+      showToast("✓ Link saved!");
+    }
+  });
+
   window.openMoviePlayer = function(movieId) {
+    const m = movies.find((x) => x.id === movieId);
+    if (!m) return;
+    if (!m.url || !m.url.trim()) {
+      openLinkModal({ kind: "movie", movieId });
+      return;
+    }
     playCtx = { kind: "movie", movieId };
     startPlayback();
   };
 
   window.openEpisodePlayer = function(seriesId, episodeId) {
+    const s = series.find((x) => x.id === seriesId);
+    const ep = s?.episodes.find((x) => x.id === episodeId);
+    if (!ep) return;
+    if (!ep.url || !ep.url.trim()) {
+      openLinkModal({ kind: "episode", seriesId, episodeId });
+      return;
+    }
     playCtx = { kind: "episode", seriesId, episodeId };
     startPlayback();
   };
