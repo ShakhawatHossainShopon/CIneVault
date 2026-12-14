@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CineVault — Movies & Series Cinema Player</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <style id="cueSizeStyle">
     #html5Video::cue {
       font-size: 16px !important;
@@ -1304,6 +1305,40 @@
 
 </main>
 
+<!-- Universal Subtitle Finder & Loader Modal -->
+<div class="time-modal-backdrop" id="subModalBackdrop" style="z-index:160;">
+  <div class="time-modal" style="max-width:460px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div>
+        <div style="font-size:0.7rem;text-transform:uppercase;color:#fde68a;font-weight:700;">💬 Universal Subtitle Portal</div>
+        <div style="font-size:1rem;font-weight:800;margin-top:2px;">Search, Download (.zip/.srt) & Load</div>
+      </div>
+      <button class="btn btn-sm" id="smCloseBtn">✕</button>
+    </div>
+
+    <div style="display:flex;gap:8px;">
+      <input type="text" id="smQueryInput" class="input" placeholder="Movie or Series name (e.g. The Way Back 2010)" />
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <button type="button" class="btn btn-sm" id="smSubdlBtn">🌐 SubDL (EN/BN/HI)</button>
+      <button type="button" class="btn btn-sm" id="smSubsourceBtn">🌐 SubSource (Best)</button>
+      <button type="button" class="btn btn-sm" id="smOpenSubBtn">🌐 OpenSubtitles (EN+BN)</button>
+      <button type="button" class="btn btn-sm" id="smYifyBtn">🌐 YIFY Subtitles</button>
+    </div>
+
+    <div style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px;">
+      <div style="font-size:0.76rem;color:var(--muted);text-align:center;">
+        ডাউনলোড হয়ে গেলে আনজিপ করার দরকার নেই — সরাসরি <strong>.zip</strong> বা <strong>.srt</strong> ফাইল সিলেক্ট করুন:
+      </div>
+      <label class="btn btn-primary" style="width:100%;cursor:pointer;">
+        📂 Load Downloaded Subtitle (.zip / .srt / .vtt)
+        <input type="file" id="smFileInput" accept=".srt,.vtt,.zip" hidden />
+      </label>
+    </div>
+  </div>
+</div>
+
 <!-- Quick Add/Edit Link Modal (for linkless movies/episodes) -->
 <div class="time-modal-backdrop" id="linkModalBackdrop">
   <div class="time-modal">
@@ -1483,9 +1518,10 @@
         </div>
 
         <div class="yt-ctrl-group">
-          <label class="yt-pill-btn" id="subLabel" title="Load .srt or .vtt subtitle" style="cursor:pointer;">
-            💬 Sub
-            <input type="file" id="subInput" accept=".srt,.vtt" hidden />
+          <button type="button" class="yt-pill-btn" id="findSubBtn" title="Search & Download Subtitles (.zip / .srt)">🔍 Find Sub</button>
+          <label class="yt-pill-btn" id="subLabel" title="Load .zip, .srt or .vtt subtitle" style="cursor:pointer;">
+            💬 Load Sub
+            <input type="file" id="subInput" accept=".srt,.vtt,.zip" hidden />
           </label>
           <button class="yt-icon-btn" id="ytLockBtn" title="Lock Screen Controls (PC & Mobile)">🔒</button>
           <button class="yt-icon-btn" id="ytSettingsBtn" title="Audio Track & Speed Settings">⚙</button>
@@ -3373,28 +3409,116 @@
   applySubtitleSize(subFontSize, false);
 
   function srtToVtt(srtText) {
-    return "WEBVTT\n\n" + srtText.replace(/\r+/g, "").trim().replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+    return "WEBVTT\n\n" + srtText
+      .replace(/^\uFEFF/, "")
+      .replace(/\r+/g, "")
+      .trim()
+      .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  }
+
+  function attachSubtitleText(text, label, isSrt) {
+    const vtt = isSrt ? srtToVtt(text) : text;
+    const blobUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+    const vid = $("html5Video");
+    vid.querySelectorAll("track").forEach((t) => t.remove());
+    const track = document.createElement("track");
+    track.kind = "subtitles";
+    track.label = label;
+    track.srclang = "en";
+    track.src = blobUrl;
+    track.default = true;
+    vid.appendChild(track);
+    setTimeout(() => {
+      for (let i = 0; i < vid.textTracks.length; i++) {
+        vid.textTracks[i].mode = i === vid.textTracks.length - 1 ? "showing" : "disabled";
+      }
+    }, 50);
+    showResumeToast(`💬 Loaded subtitle: ${label}`);
+  }
+
+  async function handleSubtitleFile(file) {
+    if (!file) return;
+    const lname = file.name.toLowerCase();
+    try {
+      if (lname.endsWith(".zip")) {
+        if (!window.JSZip) {
+          showToast("Unzip the .zip file and select the .srt file");
+          return;
+        }
+        const zip = await JSZip.loadAsync(file);
+        const subEntry = Object.values(zip.files).find(
+          (f) => !f.dir && /\.(srt|vtt)$/i.test(f.name) && !f.name.startsWith("__MACOSX")
+        );
+        if (!subEntry) {
+          showToast("No .srt or .vtt file found inside this .zip!");
+          return;
+        }
+        const text = await subEntry.async("string");
+        attachSubtitleText(text, subEntry.name.split("/").pop(), subEntry.name.toLowerCase().endsWith(".srt"));
+      } else {
+        const text = await file.text();
+        attachSubtitleText(text, file.name, lname.endsWith(".srt"));
+      }
+      $("subModalBackdrop").classList.remove("open");
+    } catch {
+      showToast("Failed to read subtitle file");
+    }
   }
 
   $("subInput").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = String(reader.result || "");
-      const vtt = file.name.toLowerCase().endsWith(".srt") ? srtToVtt(content) : content;
-      const blobUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
-      const vid = $("html5Video");
-      vid.querySelectorAll("track").forEach((t) => t.remove());
-      const track = document.createElement("track");
-      track.kind = "subtitles"; track.label = file.name; track.srclang = "en";
-      track.src = blobUrl; track.default = true;
-      vid.appendChild(track);
-      if (vid.textTracks[0]) vid.textTracks[0].mode = "showing";
-      showResumeToast(`💬 Loaded subtitle: ${file.name}`);
-    };
-    reader.readAsText(file);
+    handleSubtitleFile(e.target.files?.[0]);
     e.target.value = "";
+  });
+
+  $("smFileInput").addEventListener("change", (e) => {
+    handleSubtitleFile(e.target.files?.[0]);
+    e.target.value = "";
+  });
+
+  // Universal Subtitle Finder Portal Modal
+  function openSubFinder() {
+    const item = getActiveMediaItem();
+    let q = "";
+    if (item) {
+      if (playCtx?.kind === "episode") {
+        const s = series.find((x) => x.id === playCtx.seriesId);
+        q = s ? `${s.name} ${item.title}` : item.title;
+      } else {
+        q = item.name || "";
+      }
+    }
+    $("smQueryInput").value = q.trim();
+    $("subModalBackdrop").classList.add("open");
+    $("ytSettingsMenu").classList.remove("open");
+  }
+
+  $("findSubBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    openSubFinder();
+  });
+
+  $("smCloseBtn").addEventListener("click", () => $("subModalBackdrop").classList.remove("open"));
+  $("subModalBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("subModalBackdrop")) $("subModalBackdrop").classList.remove("open");
+  });
+
+  function openSubPortal(buildUrl) {
+    const q = $("smQueryInput").value.trim();
+    if (!q) { showToast("Enter a movie or series name first"); return; }
+    window.open(buildUrl(encodeURIComponent(q)), "_blank", "noopener");
+  }
+
+  $("smSubdlBtn").addEventListener("click", () => openSubPortal((q) => `https://subdl.com/search?query=${q}`));
+  $("smSubsourceBtn").addEventListener("click", () => openSubPortal((q) => `https://subsource.net/search?q=${q}`));
+  $("smOpenSubBtn").addEventListener("click", () => openSubPortal((q) => `https://www.opensubtitles.org/en/search2/sublanguageid-eng,ben/moviename-${q}`));
+  $("smYifyBtn").addEventListener("click", () => openSubPortal((q) => `https://yifysubtitles.ch/search?q=${q}`));
+
+  // Drag & Drop .zip / .srt / .vtt straight onto the player!
+  $("playerStage").addEventListener("dragover", (e) => { e.preventDefault(); });
+  $("playerStage").addEventListener("drop", (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer?.files?.[0];
+    if (f && /\.(srt|vtt|zip)$/i.test(f.name)) handleSubtitleFile(f);
   });
 
   function stopIframeTimer() {
