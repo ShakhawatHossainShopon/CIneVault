@@ -600,6 +600,35 @@
 
     .yt-spinner.show { display: block; }
 
+    /* Player Error / Mixed-Content Helper Overlay */
+    .yt-error-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 24;
+      background: rgba(5, 6, 9, 0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .yt-error-overlay.show { display: flex; }
+
+    .yt-error-box {
+      max-width: 480px;
+      background: var(--surface);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 16px;
+      padding: 20px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .yt-error-box h3 { font-size: 1.05rem; color: #fde68a; }
+    .yt-error-box p { font-size: 0.84rem; color: #cbd5e1; line-height: 1.55; }
+
     @keyframes ytSpin {
       to { transform: translate(-50%, -50%) rotate(360deg); }
     }
@@ -1273,6 +1302,19 @@
     <!-- Center Buffering Spinner & Play/Pause Flash -->
     <div class="yt-spinner" id="ytSpinner"></div>
     <div class="yt-center-flash" id="ytCenterFlash">▶</div>
+
+    <!-- Clear Error / Mixed Content Overlay (never spins forever!) -->
+    <div class="yt-error-overlay" id="ytErrorOverlay">
+      <div class="yt-error-box">
+        <h3 id="ytErrTitle">⚠️ Video Could Not Load</h3>
+        <p id="ytErrMsg"></p>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="ytErrVlcBtn">🟠 Open in VLC</button>
+          <button class="btn btn-sm" id="ytErrCopyBtn">📋 Copy Link</button>
+          <button class="btn btn-sm" id="ytErrEmbedBtn">⇄ Try Embed Mode</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Double-Click / Double-Tap ±10s Zones + Center Play/Fullscreen Zone -->
     <div class="seek-zone left" id="seekZoneLeft" title="Double-click to rewind 10s">
@@ -2704,20 +2746,59 @@
     }
   });
 
-  // Buffering Spinner + Video Events
+  // Buffering Spinner + Video Events + Smart Error Diagnostics (Mixed Content / Codec)
   (function bindVideoEvents() {
     const vid = $("html5Video");
     const spin = $("ytSpinner");
-    vid.addEventListener("loadstart", () => spin.classList.add("show"));
+    const errOverlay = $("ytErrorOverlay");
+
+    vid.addEventListener("loadstart", () => {
+      errOverlay.classList.remove("show");
+      spin.classList.add("show");
+    });
     vid.addEventListener("waiting", () => spin.classList.add("show"));
     vid.addEventListener("seeking", () => spin.classList.add("show"));
-    vid.addEventListener("canplay", () => spin.classList.remove("show"));
-    vid.addEventListener("playing", () => { spin.classList.remove("show"); updatePlayPauseUI(); });
+    vid.addEventListener("canplay", () => {
+      errOverlay.classList.remove("show");
+      spin.classList.remove("show");
+    });
+    vid.addEventListener("playing", () => {
+      errOverlay.classList.remove("show");
+      spin.classList.remove("show");
+      updatePlayPauseUI();
+    });
     vid.addEventListener("seeked", () => { spin.classList.remove("show"); updateTimelineAndBuffer(); });
     vid.addEventListener("pause", updatePlayPauseUI);
     vid.addEventListener("progress", updateTimelineAndBuffer);
     vid.addEventListener("durationchange", updateTimelineAndBuffer);
+
+    vid.addEventListener("error", () => {
+      spin.classList.remove("show");
+      const item = getActiveMediaItem();
+      if (!item || !item.url) return;
+      const isHttpsPage = window.location.protocol === "https:";
+      const isHttpVideo = /^http:\/\//i.test(item.url);
+
+      if (isHttpsPage && isHttpVideo) {
+        $("ytErrTitle").textContent = "🔒 Browser Blocked HTTP Video (Mixed Content)";
+        $("ytErrMsg").innerHTML =
+          `Vercel সাইট <strong>HTTPS</strong>, কিন্তু আপনার BDIX/FTP লিংকটা <strong>HTTP</strong> — তাই Chrome ভিডিওটা ব্লক করেছে!<br><br>` +
+          `<strong>১-বারের ফিক্স (৫ সেকেন্ড):</strong> উপরে URL-এর বাম পাশের আইকনে ক্লিক করুন → <strong>Site settings</strong> → <strong>Insecure content</strong> → <strong>Allow</strong> করে পেজ রিফ্রেশ দিন!<br>` +
+          `অথবা নিচ থেকে সরাসরি <strong>VLC</strong>-তে প্লে করুন।`;
+      } else {
+        $("ytErrTitle").textContent = "⚠️ Browser Could Not Play This Video";
+        $("ytErrMsg").innerHTML =
+          `এই লিংক বা ভিডিও কোডেক (যেমন MKV/HEVC/AC3) ব্রাউজার সাপোর্ট করছে না অথবা সার্ভার ব্লক করেছে।<br>` +
+          `<strong>VLC</strong>-তে ওপেন করুন অথবা <strong>Try Embed Mode</strong> টেস্ট করুন।`;
+      }
+      errOverlay.classList.add("show");
+      $("playerStage").classList.remove("controls-hidden");
+    });
   })();
+
+  $("ytErrVlcBtn").addEventListener("click", () => $("openVlcBtn").click());
+  $("ytErrCopyBtn").addEventListener("click", () => $("copyLinkBtn").click());
+  $("ytErrEmbedBtn").addEventListener("click", () => togglePlayerMode());
 
   // Double-Click / Double-Tap ±10s Seek Logic
   function flashSeek(dir) {
@@ -2760,6 +2841,7 @@
     clearTimeout(hideControlsTimer);
     $("playerStage").classList.remove("controls-hidden");
     $("ytSpinner").classList.remove("show");
+    $("ytErrorOverlay").classList.remove("show");
     $("ytSettingsMenu").classList.remove("open");
     $("ytControlsWrap").classList.remove("active");
     $("embedBottomBar").classList.remove("show");
