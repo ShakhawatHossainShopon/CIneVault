@@ -829,6 +829,8 @@
         <input type="file" id="subInput" accept=".srt,.vtt" hidden />
       </label>
 
+      <button class="btn btn-sm" id="copyLinkBtn" title="Copy direct link for VLC (Ctrl+N)">📋 Copy Link</button>
+      <button class="btn btn-sm" id="openVlcBtn" title="Open stream directly in VLC / External Player (for Dual Audio MKV)">🟠 VLC</button>
       <button class="btn btn-sm" id="switchModeBtn" title="Switch between Direct Video & Embed Player">⇄ Player</button>
       <button class="btn btn-sm" id="fullscreenBtn" title="Fullscreen (F)">⛶ Full</button>
     </div>
@@ -1616,12 +1618,47 @@
       return;
     }
 
-    // 3. Default single track
+    // 3. Default single track (or browser blocks .mkv audioTracks API)
     const opt = document.createElement("option");
     opt.value = "default";
-    opt.textContent = "🔊 Audio: Default";
+    const item = getActiveMediaItem();
+    const isMkv = item && /\.mkv(\?|#|$)/i.test(item.url || "");
+    if (!("audioTracks" in vid) && isMkv) {
+      opt.textContent = "🔊 Audio: Default (MKV locked by browser)";
+      sel.title = "Chrome hides MKV dual-audio by default. Enable chrome://flags/#enable-experimental-web-platform-features OR click 🟠 VLC!";
+    } else {
+      opt.textContent = "🔊 Audio: Default";
+    }
     sel.appendChild(opt);
   }
+
+  $("copyLinkBtn").addEventListener("click", async () => {
+    const item = getActiveMediaItem();
+    if (!item) return;
+    try {
+      await navigator.clipboard.writeText(item.url);
+      showResumeToast("📋 Link copied! Paste in VLC (Ctrl+N)");
+    } catch {
+      prompt("Copy link for VLC:", item.url);
+    }
+  });
+
+  $("openVlcBtn").addEventListener("click", () => {
+    const item = getActiveMediaItem();
+    if (!item) return;
+    const url = item.url;
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    if (isAndroid) {
+      const noScheme = url.replace(/^https?:\/\//i, "");
+      const scheme = /^https:/i.test(url) ? "https" : "http";
+      window.location.href = `intent://${noScheme}#Intent;scheme=${scheme};type=video/*;package=org.videolan.vlc;end`;
+    } else {
+      // Desktop: copy link + attempt vlc:// protocol
+      navigator.clipboard?.writeText(url).catch(() => {});
+      window.location.href = `vlc://${url}`;
+      showResumeToast("🟠 Opening VLC... (Link also copied — press Ctrl+N in VLC)");
+    }
+  });
 
   $("audioTrackSelect").addEventListener("change", (e) => {
     const val = e.target.value;
