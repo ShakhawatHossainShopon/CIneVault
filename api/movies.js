@@ -1,75 +1,73 @@
-// Vercel Serverless API for CineVault Cloud Sync (Movies + Series via Upstash Redis / Vercel KV)
-const KEY = "cinevault_data_v2";
+import { MongoClient } from "mongodb";
 
-function getRedisConfig() {
-  const url =
-    process.env.UPSTASH_REDIS_REST_URL ||
-    process.env.KV_REST_API_URL ||
-    "";
-  const token =
-    process.env.UPSTASH_REDIS_REST_TOKEN ||
-    process.env.KV_REST_API_TOKEN ||
-    "";
-  return { url: url.replace(/\/+$/, ""), token };
+const DB_NAME = "cinevault";
+const COLLECTION = "vault";
+const DOC_ID = "main";
+
+// Reuse MongoClient across Vercel serverless warm invocations
+let cachedClient = globalThis._cinevaultMongoClient || null;
+
+async function getCollection() {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) return null;
+
+  if (!cachedClient) {
+    cachedClient = new MongoClient(uri, {
+      maxPoolSize: 5,
+      serverSelectionTimeoutMS: 8000,
+    });
+    await cachedClient.connect();
+    globalThis._cinevaultMongoClient = cachedClient;
+  }
+  return cachedClient.db(DB_NAME).collection(COLLECTION);
 }
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
-  const { url, token } = getRedisConfig();
 
-  if (!url || !token) {
+  if (!process.env.MONGODB_URI) {
     return res.status(200).json({ cloud: false, movies: null, series: null });
   }
 
   try {
+    const col = await getCollection();
+
     if (req.method === "GET") {
-      const r = await fetch(`${url}/get/${encodeURIComponent(KEY)}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const doc = await col.findOne({ _id: DOC_ID });
+      return res.status(200).json({
+        cloud: true,
+        movies: Array.isArray(doc?.movies) ? doc.movies : [],
+        series: Array.isArray(doc?.series) ? doc.series : [],
       });
-      if (!r.ok) {
-        return res.status(502).json({ cloud: true, error: "Redis read failed" });
-      }
-      const data = await r.json();
-      let payload = { movies: [], series: [] };
-      if (data && typeof data.result === "string" && data.result.trim() !== "") {
-        try {
-          const parsed = JSON.parse(data.result);
-          payload.movies = Array.isArray(parsed.movies) ? parsed.movies : [];
-          payload.series = Array.isArray(parsed.series) ? parsed.series : [];
-        } catch {}
-      }
-      return res.status(200).json({ cloud: true, ...payload });
     }
 
     if (req.method === "POST") {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
-      const payload = {
-        movies: Array.isArray(body?.movies) ? body.movies : [],
-        series: Array.isArray(body?.series) ? body.series : [],
-      };
+      const movies = Array.isArray(body?.movies) ? body.movies : [];
+      const series = Array.isArray(body?.series) ? body.series : [];
 
-      const r = await fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(["SET", KEY, JSON.stringify(payload)]),
-      });
+      await col.updateOne(
+        { _id: DOC_ID },
+        { $set: { movies, series, updatedAt: new Date() } },
+        { upsert: true }
+      );
 
-      if (!r.ok) {
-        return res.status(502).json({ cloud: true, error: "Redis write failed" });
-      }
       return res.status(200).json({
         cloud: true,
         ok: true,
-        moviesCount: payload.movies.length,
-        seriesCount: payload.series.length,
+        moviesCount: movies.length,
+        seriesCount: series.length,
       });
     }
 
     return res.status(405).json({ error: "Method not allowed" });
   } catch (err) {
-    return res.status(500).json({ cloud: true, error: err?.message || "Server error" });
+    // Reset cached client on connection error so next request reconnects cleanly
+    cachedClient = null;
+    globalThis._cinevaultMongoClient = null;
+    return res.status(500).json({
+      cloud: true,
+      error: err?.message || "MongoDB connection failed",
+    });
   }
 }

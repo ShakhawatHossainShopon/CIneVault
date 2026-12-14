@@ -1000,7 +1000,7 @@
           body: JSON.stringify({ movies, series }),
         });
         if (res.ok) {
-          $("syncPill").textContent = "☁️ Cloud Synced";
+          $("syncPill").textContent = "☁️ MongoDB Synced";
           $("syncPill").classList.add("cloud");
         }
       } catch {}
@@ -1017,23 +1017,25 @@
 
     try {
       const res = await fetch("/api/movies");
-      if (res.ok) {
-        const data = await res.json();
-        if (data.cloud) {
-          cloudEnabled = true;
-          $("syncPill").textContent = "☁️ Cloud Synced";
-          $("syncPill").classList.add("cloud");
-          const hasCloud = (data.movies?.length || 0) > 0 || (data.series?.length || 0) > 0;
-          if (hasCloud) {
-            movies = (data.movies || []).filter((m) => !m.watched);
-            series = data.series || [];
-            saveLocal();
-            renderAll();
-          } else if (movies.length > 0 || series.length > 0) {
-            scheduleCloudSync(true);
-          }
-          return;
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.cloud) {
+        cloudEnabled = true;
+        $("syncPill").textContent = "☁️ MongoDB Synced";
+        $("syncPill").classList.add("cloud");
+        const hasCloud = (data.movies?.length || 0) > 0 || (data.series?.length || 0) > 0;
+        if (hasCloud) {
+          movies = (data.movies || []).filter((m) => !m.watched);
+          series = data.series || [];
+          saveLocal();
+          renderAll();
+        } else if (movies.length > 0 || series.length > 0) {
+          scheduleCloudSync(true);
         }
+        return;
+      } else if (data && data.error) {
+        $("syncPill").textContent = "⚠️ DB Error (Local Mode)";
+        $("syncPill").title = data.error;
+        return;
       }
     } catch {}
     cloudEnabled = false;
