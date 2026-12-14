@@ -340,10 +340,25 @@
       background: linear-gradient(90deg, var(--violet), var(--emerald));
     }
 
-    .card-actions { display: flex; gap: 8px; align-items: center; }
-    .play-btn { flex: 1; padding: 10px 14px; font-size: 0.86rem; font-weight: 700; }
-    .icon-btn { width: 36px; height: 36px; padding: 0; border-radius: 9px; flex-shrink: 0; }
-    .icon-btn.done-btn:hover { background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
+    .card-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .card-actions-stack { display: flex; flex-direction: column; gap: 8px; }
+    .play-btn { width: 100%; padding: 10px 14px; font-size: 0.88rem; font-weight: 700; white-space: nowrap; }
+    .card-tools-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr auto auto;
+      gap: 6px;
+      align-items: center;
+    }
+    .tool-chip {
+      height: 33px;
+      padding: 0 8px;
+      border-radius: 8px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .icon-btn { width: 33px; height: 33px; padding: 0; border-radius: 8px; flex-shrink: 0; }
+    .tool-chip.done-btn:hover, .icon-btn.done-btn:hover { background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
     .icon-btn.danger:hover { background: rgba(225, 29, 72, 0.2); border-color: rgba(225, 29, 72, 0.5); color: #fda4af; }
 
     .empty-state {
@@ -1580,15 +1595,17 @@
             </div>
           </div>
 
-          <div class="card-actions">
+          <div class="card-actions-stack">
             <button class="btn btn-primary play-btn" onclick="openMoviePlayer('${m.id}')">
               ${hasResume ? `▶ Resume ${formatTime(prog)}` : "▶ Play Movie"}
             </button>
-            <button class="btn icon-btn" onclick="copyMovieLink('${m.id}')" title="Copy movie link">📋</button>
-            <button class="btn icon-btn" onclick="openTimeTracker({kind:'movie',movieId:'${m.id}'})" title="VLC / Save Resume Time">⏱</button>
-            <button class="btn icon-btn done-btn" onclick="finishAndDeleteMovie('${m.id}')" title="Watched (Delete from list)">✓</button>
-            <button class="btn icon-btn" onclick="editMovie('${m.id}')" title="Edit">✎</button>
-            <button class="btn icon-btn danger" onclick="deleteMovie('${m.id}')" title="Delete">✕</button>
+            <div class="card-tools-row">
+              <button class="btn tool-chip" onclick="copyMovieLink('${m.id}')" title="Copy movie link">📋 Copy</button>
+              <button class="btn tool-chip" onclick="openTimeTracker({kind:'movie',movieId:'${m.id}'})" title="VLC / Save Resume Time">⏱ Time</button>
+              <button class="btn tool-chip done-btn" onclick="finishAndDeleteMovie('${m.id}')" title="Watched (Delete from list)">✓ Done</button>
+              <button class="btn icon-btn" onclick="editMovie('${m.id}')" title="Edit">✎</button>
+              <button class="btn icon-btn danger" onclick="deleteMovie('${m.id}')" title="Delete">✕</button>
+            </div>
           </div>
         </article>
       `;
@@ -1752,12 +1769,14 @@
             </div>
           </div>
 
-          <div class="card-actions" onclick="event.stopPropagation()">
+          <div class="card-actions-stack" onclick="event.stopPropagation()">
             <button class="btn btn-primary play-btn" onclick="${st.nextEp ? `openEpisodePlayer('${s.id}','${st.nextEp.id}')` : `openSeriesDetail('${s.id}')`}">
               ${nextLabel}
             </button>
-            <button class="btn icon-btn" onclick="openSeriesDetail('${s.id}')" title="Open episodes">☰</button>
-            <button class="btn icon-btn danger" onclick="deleteSeries('${s.id}')" title="Delete series">✕</button>
+            <div style="display:flex;gap:6px;">
+              <button class="btn tool-chip" style="flex:1;" onclick="openSeriesDetail('${s.id}')">☰ Episodes (${st.total})</button>
+              <button class="btn icon-btn danger" onclick="deleteSeries('${s.id}')" title="Delete series">✕</button>
+            </div>
           </div>
         </article>
       `;
@@ -1825,11 +1844,11 @@
           </div>
 
           <div class="card-actions">
-            <button class="btn btn-primary btn-sm" onclick="openEpisodePlayer('${s.id}','${ep.id}')">
+            <button class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="openEpisodePlayer('${s.id}','${ep.id}')">
               ${hasResume ? `▶ Resume ${formatTime(prog)}` : (ep.watched ? "▶ Replay" : "▶ Play")}
             </button>
-            <button class="btn icon-btn" onclick="copyEpisodeLink('${s.id}','${ep.id}')" title="Copy episode link">📋</button>
-            <button class="btn icon-btn" onclick="openTimeTracker({kind:'episode',seriesId:'${s.id}',episodeId:'${ep.id}'})" title="VLC / Save Resume Time">⏱</button>
+            <button class="btn tool-chip" onclick="copyEpisodeLink('${s.id}','${ep.id}')" title="Copy episode link">📋 Copy</button>
+            <button class="btn tool-chip" onclick="openTimeTracker({kind:'episode',seriesId:'${s.id}',episodeId:'${ep.id}'})" title="VLC / Save Resume Time">⏱ Time</button>
             <button class="btn icon-btn done-btn" onclick="toggleEpisodeWatched('${s.id}','${ep.id}')" title="${ep.watched ? 'Mark unwatched' : 'Mark episode watched'}">
               ${ep.watched ? "↺" : "✓"}
             </button>
