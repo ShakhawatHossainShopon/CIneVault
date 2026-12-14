@@ -659,6 +659,66 @@
       transform: translate(-50%, -50%) scale(1.06);
     }
 
+    /* Screen Lock Unlock Floating Pill (MX Player Style — PC & Mobile) */
+    .yt-unlock-btn {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      z-index: 40;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(245, 158, 11, 0.65);
+      color: #fde68a;
+      padding: 9px 15px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+      transition: opacity 0.25s ease, transform 0.15s ease;
+    }
+
+    .yt-unlock-btn.show { display: inline-flex; }
+    .yt-unlock-btn.dimmed { opacity: 0.22; }
+    .yt-unlock-btn:hover { opacity: 1; transform: scale(1.04); }
+
+    .player-stage.screen-locked .yt-top-overlay,
+    .player-stage.screen-locked .yt-controls-wrap,
+    .player-stage.screen-locked .yt-settings-menu,
+    .player-stage.screen-locked .seek-zone,
+    .player-stage.screen-locked .center-click-zone {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    /* PC Mouse-Wheel Volume HUD */
+    .yt-vol-hud {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 28;
+      background: rgba(10, 12, 18, 0.86);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      padding: 12px 20px;
+      border-radius: 14px;
+      min-width: 150px;
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    .yt-vol-hud.show { opacity: 1; }
+    .yt-vol-hud-val { font-size: 1rem; font-weight: 800; margin-bottom: 7px; font-variant-numeric: tabular-nums; }
+    .yt-vol-hud-bar { height: 5px; background: rgba(255, 255, 255, 0.2); border-radius: 999px; overflow: hidden; }
+    .yt-vol-hud-fill { height: 100%; background: #ff0033; width: 100%; transition: width 0.08s linear; }
+
     /* Double-Click / Double-Tap ±10s Seek Zones */
     .seek-zone {
       position: absolute;
@@ -1299,9 +1359,14 @@
 
     <div class="resume-toast" id="resumeToast"></div>
 
-    <!-- Center Buffering Spinner & Play/Pause Flash -->
+    <!-- Center Buffering Spinner, Play/Pause Flash, Volume HUD & Screen Unlock -->
     <div class="yt-spinner" id="ytSpinner"></div>
     <div class="yt-center-flash" id="ytCenterFlash">▶</div>
+    <div class="yt-vol-hud" id="ytVolHud">
+      <div class="yt-vol-hud-val" id="ytVolHudVal">🔊 100%</div>
+      <div class="yt-vol-hud-bar"><div class="yt-vol-hud-fill" id="ytVolHudFill"></div></div>
+    </div>
+    <button class="yt-unlock-btn" id="ytUnlockBtn" title="Unlock Screen Controls">🔓 Unlock</button>
 
     <!-- Clear Error / Mixed Content Overlay (never spins forever!) -->
     <div class="yt-error-overlay" id="ytErrorOverlay">
@@ -1397,6 +1462,7 @@
             💬 Sub
             <input type="file" id="subInput" accept=".srt,.vtt" hidden />
           </label>
+          <button class="yt-icon-btn" id="ytLockBtn" title="Lock Screen Controls (PC & Mobile)">🔒</button>
           <button class="yt-icon-btn" id="ytSettingsBtn" title="Audio Track & Speed Settings">⚙</button>
           <button class="yt-icon-btn" id="ytPipBtn" title="Picture-in-Picture">⧉</button>
           <button class="yt-icon-btn" id="fullscreenBtn" title="Fullscreen (F)">⛶</button>
@@ -2534,8 +2600,55 @@
   // ==========================================
   let hideControlsTimer = null;
   let isScrubbing = false;
+  let screenLocked = false;
+  let unlockDimTimer = null;
+
+  function setScreenLock(locked) {
+    screenLocked = locked;
+    const stage = $("playerStage");
+    const unlockBtn = $("ytUnlockBtn");
+    $("ytSettingsMenu").classList.remove("open");
+
+    if (locked) {
+      stage.classList.add("screen-locked");
+      stage.classList.remove("controls-hidden");
+      unlockBtn.classList.add("show");
+      unlockBtn.classList.remove("dimmed");
+      clearTimeout(unlockDimTimer);
+      unlockDimTimer = setTimeout(() => unlockBtn.classList.add("dimmed"), 2000);
+      showResumeToast("🔒 Screen Locked — Tap 🔓 Unlock to show controls");
+    } else {
+      stage.classList.remove("screen-locked");
+      unlockBtn.classList.remove("show", "dimmed");
+      clearTimeout(unlockDimTimer);
+      showControlsTemporarily();
+      showResumeToast("🔓 Screen Unlocked");
+    }
+  }
+
+  $("ytLockBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    setScreenLock(true);
+  });
+
+  $("ytUnlockBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    setScreenLock(false);
+  });
+
+  function wakeUnlockPill() {
+    if (!screenLocked) return;
+    const unlockBtn = $("ytUnlockBtn");
+    unlockBtn.classList.remove("dimmed");
+    clearTimeout(unlockDimTimer);
+    unlockDimTimer = setTimeout(() => unlockBtn.classList.add("dimmed"), 2200);
+  }
 
   function showControlsTemporarily() {
+    if (screenLocked) {
+      wakeUnlockPill();
+      return;
+    }
     const stage = $("playerStage");
     stage.classList.remove("controls-hidden");
     clearTimeout(hideControlsTimer);
@@ -2552,6 +2665,31 @@
 
   $("playerStage").addEventListener("mousemove", showControlsTemporarily);
   $("playerStage").addEventListener("touchstart", showControlsTemporarily, { passive: true });
+  $("playerStage").addEventListener("click", () => { if (screenLocked) wakeUnlockPill(); });
+
+  // PC Mouse Scroll Wheel Volume Control (+5% / -5% with sleek on-screen HUD)
+  $("playerStage").addEventListener("wheel", (e) => {
+    if (screenLocked) return;
+    if (activePlayerType !== "video" && activePlayerType !== "hls") return;
+    if ($("ytSettingsMenu").contains(e.target)) return;
+
+    e.preventDefault();
+    const slider = $("ytVolSlider");
+    const step = 0.05;
+    const cur = Number(slider.value);
+    const next = Math.max(0, Math.min(1, Number((cur + (e.deltaY < 0 ? step : -step)).toFixed(2))));
+    slider.value = String(next);
+    syncVolumeUI();
+
+    const pct = Math.round(next * 100);
+    const icon = pct === 0 ? "🔇" : (pct < 50 ? "🔉" : "🔊");
+    $("ytVolHudVal").textContent = `${icon} ${pct}%`;
+    $("ytVolHudFill").style.width = `${pct}%`;
+    const hud = $("ytVolHud");
+    hud.classList.add("show");
+    clearTimeout(hud._t);
+    hud._t = setTimeout(() => hud.classList.remove("show"), 850);
+  }, { passive: false });
 
   function flashCenterIcon(symbol) {
     const el = $("ytCenterFlash");
@@ -2839,7 +2977,11 @@
 
   function cleanupPlayer() {
     clearTimeout(hideControlsTimer);
-    $("playerStage").classList.remove("controls-hidden");
+    clearTimeout(unlockDimTimer);
+    screenLocked = false;
+    $("playerStage").classList.remove("controls-hidden", "screen-locked");
+    $("ytUnlockBtn").classList.remove("show", "dimmed");
+    $("ytVolHud").classList.remove("show");
     $("ytSpinner").classList.remove("show");
     $("ytErrorOverlay").classList.remove("show");
     $("ytSettingsMenu").classList.remove("open");
@@ -3238,6 +3380,11 @@
   document.addEventListener("keydown", (e) => {
     if (!$("playerOverlay").classList.contains("open")) return;
     if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (screenLocked) {
+      if (e.key === "Escape") setScreenLock(false);
+      else wakeUnlockPill();
+      return;
+    }
     if (e.key === "Escape") { closePlayer(true); return; }
     if (activePlayerType === "video" || activePlayerType === "hls") {
       const vid = $("html5Video");
