@@ -1500,10 +1500,13 @@
     localStorage.setItem(LOCAL_KEY, JSON.stringify({ movies, series }));
   }
 
+  let lastSyncStatus = "Checking MongoDB connection...";
+
   function scheduleCloudSync(immediate = false) {
     saveLocal();
     if (!cloudEnabled) return;
     clearTimeout(cloudSyncTimer);
+    $("syncPill").textContent = "⏳ Syncing...";
     const run = async () => {
       try {
         const res = await fetch("/api/movies", {
@@ -1511,14 +1514,24 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ movies, series }),
         });
-        if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok) {
+          lastSyncStatus = `MongoDB Synced (${movies.length} movies, ${series.length} series)`;
           $("syncPill").textContent = "☁️ MongoDB Synced";
           $("syncPill").classList.add("cloud");
+        } else {
+          lastSyncStatus = `MongoDB Save Failed: ${data?.error || res.status}`;
+          $("syncPill").textContent = "⚠️ Sync Error";
+          $("syncPill").classList.remove("cloud");
+          showToast("⚠️ MongoDB save failed: " + (data?.error || res.status));
         }
-      } catch {}
+      } catch (e) {
+        lastSyncStatus = "Network error syncing to MongoDB";
+        $("syncPill").textContent = "⚠️ Sync Error";
+      }
     };
     if (immediate) run();
-    else cloudSyncTimer = setTimeout(run, 1800);
+    else cloudSyncTimer = setTimeout(run, 1500);
   }
 
   async function initStorage() {
@@ -1540,19 +1553,44 @@
           series = data.series || [];
           saveLocal();
           renderAll();
+          lastSyncStatus = `Connected to MongoDB (${movies.length} movies, ${series.length} series)`;
         } else if (movies.length > 0 || series.length > 0) {
+          lastSyncStatus = "Connected to MongoDB — uploading local items...";
           scheduleCloudSync(true);
+        } else {
+          lastSyncStatus = "Connected to MongoDB (empty vault — ready to save!)";
         }
         return;
+      } else if (data && data.reason) {
+        lastSyncStatus = data.reason;
+        $("syncPill").textContent = "⚠️ Set MONGODB_URI";
+        $("syncPill").title = data.reason;
+        return;
       } else if (data && data.error) {
-        $("syncPill").textContent = "⚠️ DB Error (Local Mode)";
+        lastSyncStatus = "DB Error: " + data.error;
+        $("syncPill").textContent = "⚠️ DB Error";
         $("syncPill").title = data.error;
+        return;
+      } else if (!res.ok) {
+        lastSyncStatus = `API HTTP ${res.status} (Open /api/movies to inspect)`;
+        $("syncPill").textContent = `⚠️ API ${res.status}`;
         return;
       }
     } catch {}
     cloudEnabled = false;
+    lastSyncStatus = "Running locally without Vercel API (LocalStorage only)";
     $("syncPill").textContent = "💾 Local Mode";
   }
+
+  $("syncPill").style.cursor = "pointer";
+  $("syncPill").addEventListener("click", () => {
+    if (cloudEnabled) {
+      scheduleCloudSync(true);
+      showToast("🔄 " + lastSyncStatus);
+    } else {
+      showToast(lastSyncStatus);
+    }
+  });
 
   // ==========================================
   // NAVIGATION (Movies vs Series)

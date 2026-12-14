@@ -4,7 +4,6 @@ const DB_NAME = "cinevault";
 const COLLECTION = "vault";
 const DOC_ID = "main";
 
-// Reuse MongoClient across Vercel serverless warm invocations
 let cachedClient = globalThis._cinevaultMongoClient || null;
 
 async function getCollection() {
@@ -22,11 +21,25 @@ async function getCollection() {
   return cachedClient.db(DB_NAME).collection(COLLECTION);
 }
 
+async function readJsonBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string" && req.body.trim()) return JSON.parse(req.body);
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString("utf8");
+  return raw ? JSON.parse(raw) : {};
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
   if (!process.env.MONGODB_URI) {
-    return res.status(200).json({ cloud: false, movies: null, series: null });
+    return res.status(200).json({
+      cloud: false,
+      reason: "MONGODB_URI environment variable is not set in Vercel",
+      movies: null,
+      series: null,
+    });
   }
 
   try {
@@ -38,11 +51,12 @@ export default async function handler(req, res) {
         cloud: true,
         movies: Array.isArray(doc?.movies) ? doc.movies : [],
         series: Array.isArray(doc?.series) ? doc.series : [],
+        updatedAt: doc?.updatedAt || null,
       });
     }
 
     if (req.method === "POST") {
-      const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+      const body = await readJsonBody(req);
       const movies = Array.isArray(body?.movies) ? body.movies : [];
       const series = Array.isArray(body?.series) ? body.series : [];
 
@@ -62,7 +76,6 @@ export default async function handler(req, res) {
 
     return res.status(405).json({ error: "Method not allowed" });
   } catch (err) {
-    // Reset cached client on connection error so next request reconnects cleanly
     cachedClient = null;
     globalThis._cinevaultMongoClient = null;
     return res.status(500).json({
