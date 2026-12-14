@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CineVault — Movies & Series Cinema Player</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <style id="cueSizeStyle">
+    #html5Video::cue {
+      font-size: 16px !important;
+      background: rgba(0, 0, 0, 0.55) !important;
+      color: #ffffff !important;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
+    }
+  </style>
   <style>
     :root {
       --bg: #090b10;
@@ -1423,6 +1431,14 @@
           <option value="1.5">1.5x</option>
           <option value="2">2x</option>
         </select>
+      </div>
+      <div class="yt-set-row">
+        <span class="yt-set-label">💬 Subtitle Size</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="yt-pill-btn" id="subSizeDec" style="flex:1;justify-content:center;">A-</button>
+          <span id="subSizeVal" style="font-size:0.82rem;font-weight:800;min-width:44px;text-align:center;color:#f8fafc;">16px</span>
+          <button type="button" class="yt-pill-btn" id="subSizeInc" style="flex:1;justify-content:center;">A+</button>
+        </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;border-top:1px solid rgba(255,255,255,0.1);">
         <label class="yt-pill-btn" id="extAudioLabel" style="flex:1;justify-content:center;cursor:pointer;">
@@ -3325,6 +3341,36 @@
       (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document);
     }
   });
+
+  // Subtitle Font Size Control (A- / A+, saved permanently in localStorage)
+  const SUB_SIZE_KEY = "cinevault_sub_size_px";
+  let subFontSize = Number(localStorage.getItem(SUB_SIZE_KEY) || "16");
+  if (isNaN(subFontSize) || subFontSize < 10 || subFontSize > 42) subFontSize = 16;
+
+  function applySubtitleSize(px, notify = false) {
+    subFontSize = Math.max(10, Math.min(42, px));
+    localStorage.setItem(SUB_SIZE_KEY, String(subFontSize));
+    $("subSizeVal").textContent = `${subFontSize}px`;
+    $("cueSizeStyle").textContent = `
+      #html5Video::cue {
+        font-size: ${subFontSize}px !important;
+        background: rgba(0, 0, 0, 0.55) !important;
+        color: #ffffff !important;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
+      }
+    `;
+    if (notify) showResumeToast(`💬 Subtitle Size: ${subFontSize}px`);
+  }
+
+  $("subSizeDec").addEventListener("click", (e) => {
+    e.stopPropagation();
+    applySubtitleSize(subFontSize - 2, true);
+  });
+  $("subSizeInc").addEventListener("click", (e) => {
+    e.stopPropagation();
+    applySubtitleSize(subFontSize + 2, true);
+  });
+  applySubtitleSize(subFontSize, false);
 
   function srtToVtt(srtText) {
     return "WEBVTT\n\n" + srtText.replace(/\r+/g, "").trim().replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
